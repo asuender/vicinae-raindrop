@@ -1,5 +1,6 @@
 const API_URL = "https://api.raindrop.io/rest/v1";
 const ITEMS_PER_PAGE = 50;
+const TIME_LIMIT_MS = 15_000;
 
 /** Stands for the bookmarks in all collections, except those in the trash. */
 export const ALL_BOOKMARKS = 0;
@@ -35,6 +36,19 @@ export type Collection = {
   path: string;
 };
 
+/** Raindrop's response did not arrive, so it is unknown whether the request had an effect. */
+class NoResponseError extends Error {}
+
+/** Raindrop's response to a deletion did not arrive, so the bookmark may or may not be in the trash. */
+export class UncertainDeletionError extends Error {}
+
+function noResponse(cause: unknown): NoResponseError {
+  // Leave out the original message, which can contain the token if that is not a valid header value.
+  return cause instanceof DOMException && cause.name === "TimeoutError"
+    ? new NoResponseError("Raindrop took too long to respond.")
+    : new NoResponseError("Could not reach Raindrop. Check your connection and API token.");
+}
+
 /**
  * Sends a request to Raindrop.
  *
@@ -43,10 +57,13 @@ export type Collection = {
 async function request<Body>(apiToken: string, path: string, method = "GET"): Promise<Body | null> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, { method, headers: { Authorization: `Bearer ${apiToken}` } });
-  } catch {
-    // The original message can contain the token, for example when it is not a valid header value.
-    throw new Error("Could not reach Raindrop. Check your connection and API token.");
+    response = await fetch(`${API_URL}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${apiToken}` },
+      signal: AbortSignal.timeout(TIME_LIMIT_MS),
+    });
+  } catch (error) {
+    throw noResponse(error);
   }
 
   if (response.status === 401)
@@ -54,8 +71,13 @@ async function request<Body>(apiToken: string, path: string, method = "GET"): Pr
   if (response.status === 429) throw new Error("Too many requests to Raindrop. Wait a minute, then try again.");
   if (!response.ok) throw new Error(`Raindrop returned an error (HTTP ${response.status}).`);
 
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return (await response.json().catch(() => null)) as Body | null;
+  try {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    return (await response.json()) as Body;
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw noResponse(error);
+  }
 }
 
 function unexpectedResponse(): Error {
@@ -118,8 +140,9 @@ export async function fetchCollections(apiToken: string): Promise<Collection[]> 
 }
 
 /**
- * Moves a bookmark to the trash. Does nothing if it is already there.
+ * Moves a bookmark to the trash. Does nothing if it is already there, so it is safe to try again.
  *
+ * @throws {UncertainDeletionError} If the bookmark may have been moved, but Raindrop's response did not arrive.
  * @throws An error whose message can be shown to the user. It never contains the token.
  */
 export async function moveToTrash(apiToken: string, id: number): Promise<void> {
@@ -130,8 +153,14 @@ export async function moveToTrash(apiToken: string, id: number): Promise<void> {
   if (collectionId === undefined) throw unexpectedResponse();
   if (collectionId === TRASH) return;
 
-  const deletion = await request<{ result: boolean }>(apiToken, `/raindrop/${id}`, "DELETE");
-  if (!deletion?.result) throw unexpectedResponse();
+  try {
+    const deletion = await request<{ result: boolean }>(apiToken, `/raindrop/${id}`, "DELETE");
+    if (!deletion?.result) throw unexpectedResponse();
+  } catch (error) {
+    if (error instanceof NoResponseError)
+      throw new UncertainDeletionError(`${error.message} You can safely try again.`);
+    throw error;
+  }
 }
 
 /** Returns the address of a bookmark's edit page in the Raindrop web app. */

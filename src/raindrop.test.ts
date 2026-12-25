@@ -6,6 +6,7 @@ import {
   type BookmarkList,
   type BookmarkListEvent,
   type BookmarkQuery,
+  UncertainDeletionError,
   fetchBookmarks,
   fetchCollections,
   initialBookmarkList,
@@ -23,6 +24,14 @@ function query(search: string, collectionId = 0): BookmarkQuery {
 
 function mockFetch(respond: () => Response) {
   return mock.method(globalThis, "fetch", async () => respond());
+}
+
+function timeLimitReached(): DOMException {
+  return new DOMException("The operation was aborted due to timeout", "TimeoutError");
+}
+
+function interruptedResponse(error: Error): Response {
+  return new Response(new ReadableStream({ start: (controller) => controller.error(error) }));
 }
 
 async function fetchError(token = TOKEN): Promise<string> {
@@ -91,6 +100,25 @@ void test("explains a failed connection", async () => {
   mockFetch(() => {
     throw new TypeError("fetch failed");
   });
+  assert.match(await fetchError(), /Could not reach Raindrop/);
+});
+
+void test("stops waiting for a response after 15 seconds", async () => {
+  // The real `fetch` rejects an expired signal before it sends anything.
+  const timeout = mock.method(AbortSignal, "timeout", () => AbortSignal.abort(timeLimitReached()));
+  assert.match(await fetchError(), /took too long/);
+  assert.deepEqual(
+    timeout.mock.calls.map((call) => call.arguments),
+    [[15_000]],
+  );
+});
+
+void test("explains a response that stops halfway", async () => {
+  mockFetch(() => interruptedResponse(timeLimitReached()));
+  assert.match(await fetchError(), /took too long/);
+
+  mock.restoreAll();
+  mockFetch(() => interruptedResponse(new TypeError("terminated")));
   assert.match(await fetchError(), /Could not reach Raindrop/);
 });
 
@@ -285,7 +313,11 @@ void test("does not delete a bookmark if it is unclear where it is", async () =>
 
 void test("explains a failed deletion without retrying", async () => {
   const methods = mockBookmark(7, () => new Response("", { status: 502 }));
-  await assert.rejects(moveToTrash(TOKEN, 42), /HTTP 502/);
+  await assert.rejects(moveToTrash(TOKEN, 42), (error) => {
+    assert.ok(!(error instanceof UncertainDeletionError));
+    assert.match(String(error), /HTTP 502/);
+    return true;
+  });
   assert.deepEqual(methods, ["GET", "DELETE"]);
 });
 
@@ -293,6 +325,36 @@ void test("does not report success if Raindrop refuses to delete", async () => {
   const methods = mockBookmark(7, () => Response.json({ result: false }));
   await assert.rejects(moveToTrash(TOKEN, 42), /unexpected response/);
   assert.deepEqual(methods, ["GET", "DELETE"]);
+});
+
+const lostResponses: [name: string, respond: () => Response][] = [
+  [
+    "takes too long",
+    () => {
+      throw timeLimitReached();
+    },
+  ],
+  ["stops halfway", () => interruptedResponse(new TypeError("terminated"))],
+];
+
+for (const [name, respond] of lostResponses) {
+  void test(`says that a deletion is uncertain if the response ${name}`, async () => {
+    const methods = mockBookmark(7, respond);
+    await assert.rejects(moveToTrash(TOKEN, 42), (error) => {
+      assert.ok(error instanceof UncertainDeletionError);
+      assert.match(error.message, /safely try again/);
+      return true;
+    });
+    assert.deepEqual(methods, ["GET", "DELETE"]);
+  });
+}
+
+void test("is certain that nothing was deleted if the check takes too long", async () => {
+  const request = mockFetch(() => {
+    throw timeLimitReached();
+  });
+  await assert.rejects(moveToTrash(TOKEN, 42), (error) => !(error instanceof UncertainDeletionError));
+  assert.equal(request.mock.callCount(), 1);
 });
 
 /** Behaves like Raindrop: returns one page of the bookmarks that exist at that moment. */

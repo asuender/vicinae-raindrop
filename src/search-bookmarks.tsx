@@ -17,6 +17,7 @@ import {
   type BookmarkQuery,
   type Collection,
   UNSORTED,
+  UncertainDeletionError,
   fetchBookmarks,
   fetchCollections,
   initialBookmarkList,
@@ -104,7 +105,7 @@ export default function BookmarksList() {
       void showToast({ title: "Moved bookmark to the trash", style: Toast.Style.Success });
     } catch (error) {
       void showToast({
-        title: "Could not delete bookmark",
+        title: error instanceof UncertainDeletionError ? "Bookmark may not be deleted" : "Could not delete bookmark",
         message: errorMessage(error),
         style: Toast.Style.Failure,
       });
