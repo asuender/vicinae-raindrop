@@ -16,7 +16,8 @@ export type BookmarksPage = {
 };
 
 /**
- * Fetches one page of the bookmarks that match a search.
+ * Fetches one page of the bookmarks that match a search, best matches first.
+ * Without a search, it returns all bookmarks, newest first.
  *
  * @param page - Zero-based page number.
  * @throws An error whose message can be shown to the user. It never contains the token.
@@ -26,6 +27,8 @@ export async function fetchBookmarks(apiToken: string, search: string, page: num
     search,
     page: String(page),
     perpage: String(ITEMS_PER_PAGE),
+    // Raindrop can only sort by relevance when there is something to search for.
+    sort: search.trim() ? "score" : "-created",
   });
 
   let response: Response;

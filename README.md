@@ -27,7 +27,15 @@ pnpm test
 ## Notes & Limitations
 
 - Raindrop also supports [OAuth2](https://developer.raindrop.io/v1/authentication/token), but a full login flow seems unjustified for a single search command. This extension uses a test token instead.
-- The extension only searches bookmarks. Editing existing ones may come later. To add new ones, one of the official browser extensions will be better suited.
+- The extension only searches bookmarks. Editing existing ones may come later. To add new ones, one of the [official browser extensions](https://help.raindrop.io/install-extension) will be better suited.
+- Unfortunately, Raindrop does not offer website icons in their responses. Querying them manually would probably cause a cascade of additional requests and thus introduce the need for an offline cache.
+
+This implementation tries to follow Raindrops's [Terms & Guidelines](https://developer.raindrop.io/terms) as closely as possible, in particular:
+
+- it always loads 50 items at once, the [maxmimum](https://developer.raindrop.io/v1/raindrops/multiple#common-parameters) allowed for the `perpage` parameter
+- it refrains from retrying failed 4xx requests (see <https://developer.raindrop.io/>)
+
+Additionally, the code is checked against Vicinae's [extension publication and review rules](https://github.com/vicinaehq/extensions/blob/main/skills/extension-reviewer/SKILL.md).
 
 ## Contribution
 

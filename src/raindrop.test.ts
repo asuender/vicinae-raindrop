@@ -44,6 +44,21 @@ void test("requests one page of at most 50 bookmarks from Raindrop", async () =>
   assert.equal(sent.headers.get("Authorization"), `Bearer ${TOKEN}`);
 });
 
+const sortOrders: [name: string, search: string, sort: string][] = [
+  ["best matches first when searching", "react", "score"],
+  ["newest first without a search", "", "-created"],
+  ["newest first when the search is only spaces", "  ", "-created"],
+];
+
+for (const [name, search, sort] of sortOrders) {
+  void test(`requests the ${name}`, async () => {
+    const request = mockFetch(() => Response.json({ items: [], count: 0 }));
+    await fetchBookmarks(TOKEN, search, 0);
+    const [input, init] = request.mock.calls[0]!.arguments;
+    assert.equal(new URL(new Request(input!, init).url).searchParams.get("sort"), sort);
+  });
+}
+
 const failures: [name: string, respond: () => Response, message: RegExp][] = [
   ["a wrong token", () => Response.json({ result: false }, { status: 401 }), /API token/],
   ["the rate limit", () => new Response("slow down", { status: 429 }), /Too many requests/],
