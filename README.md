@@ -1,10 +1,13 @@
 # Raindrop for Vicinae
 
-A [Vicinae](https://github.com/vicinaehq/vicinae) extension that searches your [Raindrop](https://raindrop.io) bookmarks.
+A [Vicinae](https://github.com/vicinaehq/vicinae) extension that searches your [Raindrop](https://raindrop.io) bookmarks and can move them to the trash.
 
 ![The Search Bookmarks command showing the newest bookmarks with their tags and domains](docs/screenshot.png)
 
-Supported actions are opening selected bookmarks in the browser, copying them both as normal and Markdown links, as well as opening them in the Raindrop web app. Use the dropdown next to the search bar to only search one collection, including its nested ones.
+Supported actions are opening selected bookmarks in the browser, copying them both as normal and Markdown links, opening them in the Raindrop web app, as well as deleting them. Use the dropdown next to the search bar to only search one collection, including its nested ones.
+
+>[!NOTE]
+> Why not allow for adding bookmarks as well? The answer to this question is that a spotlight-like search is not really optimized for this. The [official browser extensions](https://help.raindrop.io/install-extension) suit this way better.
 
 ## Setup
 
@@ -39,9 +42,11 @@ pnpm test
 
 ## Notes & Limitations
 
-- Raindrop also supports [OAuth2](https://developer.raindrop.io/v1/authentication/token), but a full login flow seems unjustified for a single search command. This extension uses a test token instead.
-- The extension only searches bookmarks. Editing existing ones may come later. To add new ones, one of the [official browser extensions](https://help.raindrop.io/install-extension) will be better suited.
-- Unfortunately, Raindrop does not offer website icons in their responses. Querying them manually would probably cause a cascade of additional requests and thus introduce the need for an offline cache.
+All network requests are capped at a time limit of 15 seconds. Based on the semantics of the API, deleting a bookmark actually moves it to the _Trash_ collection first. A second deletion request for the same bookmark then removes it for good. To protect users from accidentally removing a bookmark permanently (e.g. when facing a slow network connection), the code always performs a check first to determine whether the bookmark _has already landed_ in the Trash. Some edge cases where a bookmark might not have been deleted are indicated in the UI.
+
+Raindrop also supports [OAuth2](https://developer.raindrop.io/v1/authentication/token), but a full login flow seems unjustified for a single search command. This extension uses a test token instead.
+
+Unfortunately, Raindrop does not offer website icons in their responses. Querying them manually would probably cause a cascade of additional requests and thus introduce the need for an offline cache.
 
 This implementation tries to follow Raindrop's [Terms & Guidelines](https://developer.raindrop.io/terms) as closely as possible, in particular:
 
