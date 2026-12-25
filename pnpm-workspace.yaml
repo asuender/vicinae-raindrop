@@ -1,0 +1,13 @@
+allowBuilds:
+  esbuild: true
+
+# Refuse releases with weaker publishing proof than earlier ones
+trustPolicy: no-downgrade
+trustPolicyExclude:
+  # Needed by @vicinae/api. Its maintainer published it by hand, without provenance.
+  - chokidar@4.0.3
+
+# The preset's agent skill only helps with migrating older lint configs
+permissions:
+  "@cloudflare/oxlint-config":
+    skills: false

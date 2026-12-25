@@ -1,0 +1,64 @@
+{
+  "$schema": "https://raw.githubusercontent.com/vicinaehq/vicinae/refs/heads/main/extra/schemas/extension.json",
+  "name": "raindrop",
+  "description": "A Vicinae extension that searches your Raindrop bookmarks.",
+  "categories": [],
+  "license": "MIT",
+  "author": "asuender",
+  "contributors": [
+    "asuender"
+  ],
+  "scripts": {
+    "build": "vici build",
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check",
+    "dev": "vici develop",
+    "format": "oxfmt .",
+    "format:check": "oxfmt --check .",
+    "lint": "oxlint . && vici lint",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@vicinae/api": "^0.31.2"
+  },
+  "devDependencies": {
+    "@cloudflare/oxlint-config": "^0.4.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "tsrs": "^7.1.0",
+    "typescript": "^7.1.2"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "^12.29.0",
+      "onFail": "download"
+    },
+    "runtime": {
+      "name": "node",
+      "version": "^26.15.0",
+      "onFail": "download"
+    }
+  },
+  "icon": "extension_icon.png",
+  "commands": [
+    {
+      "name": "search-bookmarks",
+      "title": "Search Bookmarks",
+      "description": "A command that searches through all of your saved Raindrop bookmarks.",
+      "mode": "view"
+    }
+  ],
+  "pastContributors": [],
+  "preferences": [
+    {
+      "name": "apiToken",
+      "title": "Raindrop API Token",
+      "description": "Test token from https://app.raindrop.io/settings/integrations.",
+      "type": "password",
+      "required": true
+    }
+  ],
+  "title": "Raindrop"
+}
