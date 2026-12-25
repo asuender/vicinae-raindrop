@@ -42,11 +42,28 @@ pnpm test
 
 ## Notes & Limitations
 
+Deleted bookmarks are moved to the _Trash_ in Raindrop, where you can restore them.
+
+<details>
+<summary>How are bookmarks deleted, and what happens on slow connections?</summary>
+
 All network requests are capped at a time limit of 15 seconds. Based on the semantics of the API, deleting a bookmark actually moves it to the _Trash_ collection first. A second deletion request for the same bookmark then removes it for good. To protect users from accidentally removing a bookmark permanently (e.g. when facing a slow network connection), the code always performs a check first to determine whether the bookmark _has already landed_ in the Trash. Some edge cases where a bookmark might not have been deleted are indicated in the UI.
+
+</details>
+
+<details>
+<summary>Why a test token instead of OAuth2?</summary>
 
 Raindrop also supports [OAuth2](https://developer.raindrop.io/v1/authentication/token), but a full login flow seems unjustified for a single search command. This extension uses a test token instead.
 
+</details>
+
+<details>
+<summary>Why are there no website icons?</summary>
+
 Unfortunately, Raindrop does not offer website icons in their responses. Querying them manually would probably cause a cascade of additional requests and thus introduce the need for an offline cache.
+
+</details>
 
 This implementation tries to follow Raindrop's [Terms & Guidelines](https://developer.raindrop.io/terms) as closely as possible, in particular:
 
