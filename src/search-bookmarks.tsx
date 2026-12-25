@@ -1,7 +1,7 @@
 import { Action, ActionPanel, List, Icon, getPreferenceValues, showToast, Toast } from "@vicinae/api";
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useReducer } from "react";
 
-import { type Bookmark, fetchBookmarks } from "./raindrop.ts";
+import { fetchBookmarks, initialBookmarkList, updateBookmarkList } from "./raindrop.ts";
 
 interface Preferences {
   apiToken: string;
@@ -9,64 +9,64 @@ interface Preferences {
 
 export default function BookmarksList() {
   const { apiToken } = getPreferenceValues<Preferences>();
-  const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [items, setItems] = useState<Bookmark[]>([]);
-  const [page, setPage] = useState(0);
-  const [total, setTotal] = useState(0);
+  const [{ search, status, items, nextPage, hasMore, error }, dispatch] = useReducer(
+    updateBookmarkList,
+    initialBookmarkList,
+  );
 
-  useEffect(() => {
-    async function fetchData() {
-      const toast = await showToast({
-        title: "Fetching Bookmarks...",
-        style: Toast.Style.Animated,
-      });
-
-      setLoading(true);
+  const loadPage = useCallback(
+    async (search: string, page: number) => {
+      dispatch({ type: "requested", search, page });
       try {
-        const data = await fetchBookmarks(apiToken, query, 0);
-        setItems(data.items);
-        setTotal(data.count);
-        setPage(0);
-
-        toast.title = "Bookmarks fetch succesfully.";
-        toast.style = Toast.Style.Success;
+        const result = await fetchBookmarks(apiToken, search, page);
+        dispatch({ type: "received", search, page, result });
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-
-        toast.title = "Fetch failed";
-        toast.message = message;
-        toast.style = Toast.Style.Failure;
-      } finally {
-        setLoading(false);
+        dispatch({ type: "failed", search, page, error: error instanceof Error ? error.message : String(error) });
       }
+    },
+    [apiToken],
+  );
+
+  useEffect(() => void loadPage("", 0), [loadPage]);
+
+  // Without any items, the empty view shows the error instead.
+  const loadMoreError = items.length > 0 ? error : undefined;
+  useEffect(() => {
+    if (loadMoreError) {
+      void showToast({ title: "Could not load more bookmarks", message: loadMoreError, style: Toast.Style.Failure });
     }
+  }, [loadMoreError]);
 
-    void fetchData();
-  }, [apiToken, query]);
-
-  const loadMore = async () => {
-    const next = page + 1;
-    const r = await fetchBookmarks(apiToken, query, next);
-    setItems((prev) => [...prev, ...r.items]);
-    setPage(next);
-  };
+  const retry = status === "failed" && (
+    <Action title="Try Again" icon={Icon.ArrowClockwise} onAction={() => void loadPage(search, nextPage)} />
+  );
 
   return (
     <List
       throttle
       searchBarPlaceholder="Search Bookmarks..."
-      onSearchTextChange={setQuery}
-      pagination={{ onLoadMore: loadMore, hasMore: items.length < total }}
-      isLoading={loading}
+      onSearchTextChange={(text) => void loadPage(text, 0)}
+      // Returns nothing on purpose: Vicinae blocks further calls while a returned promise is pending,
+      // which would stop a new search from loading more.
+      pagination={{ onLoadMore: () => void loadPage(search, nextPage), hasMore: status === "loaded" && hasMore }}
+      isLoading={status === "loading"}
     >
-      <List.EmptyView
-        title="No Bookmarks found."
-        description="Try a different search."
-        icon={{ source: "extension_icon.png", fallback: Icon.MagnifyingGlass }}
-      />
+      {error ? (
+        <List.EmptyView
+          title="Could not load bookmarks"
+          description={error}
+          icon={Icon.Warning}
+          actions={<ActionPanel>{retry}</ActionPanel>}
+        />
+      ) : (
+        <List.EmptyView
+          title="No Bookmarks found."
+          description="Try a different search."
+          icon={{ source: "extension_icon.png", fallback: Icon.MagnifyingGlass }}
+        />
+      )}
       <List.Section title={"Bookmarks"}>
-        {items?.map((item) => (
+        {items.map((item) => (
           <List.Item
             key={item._id}
             title={item.title}
@@ -78,6 +78,7 @@ export default function BookmarksList() {
                   content={item.link}
                   shortcut={{ key: "return", modifiers: ["shift"] }}
                 />
+                {retry}
               </ActionPanel>
             }
             accessories={[{ text: item.domain }]}

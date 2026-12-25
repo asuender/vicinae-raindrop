@@ -47,3 +47,56 @@ export async function fetchBookmarks(apiToken: string, search: string, page: num
 
   return body;
 }
+
+export type BookmarkList = {
+  search: string;
+  status: "loading" | "loaded" | "failed";
+  items: Bookmark[];
+  nextPage: number;
+  hasMore: boolean;
+  /** Why the last request failed. Only set while `status` is "failed". */
+  error?: string;
+};
+
+export type BookmarkListEvent = { search: string; page: number } & (
+  | { type: "requested" }
+  | { type: "received"; result: BookmarksPage }
+  | { type: "failed"; error: string }
+);
+
+export const initialBookmarkList: BookmarkList = {
+  search: "",
+  status: "loading",
+  items: [],
+  nextPage: 0,
+  hasMore: false,
+};
+
+/**
+ * Returns the list after an event. Events for an earlier search, or for a page
+ * other than the next one, leave the list unchanged.
+ *
+ * The previous results stay visible while the first page of a new search loads.
+ */
+export function updateBookmarkList(list: BookmarkList, event: BookmarkListEvent): BookmarkList {
+  const { search, page } = event;
+
+  if (event.type === "requested" && page === 0) {
+    return { search, status: "loading", items: list.items, nextPage: 0, hasMore: false };
+  }
+  if (search !== list.search || page !== list.nextPage) return list;
+
+  switch (event.type) {
+    case "requested":
+      return { ...list, status: "loading", error: undefined };
+    case "received": {
+      const { items: received, count } = event.result;
+      const items = page === 0 ? received : [...list.items, ...received];
+      // An empty page ends the list even if `count` promises more, or it would be requested forever.
+      const hasMore = received.length > 0 && items.length < count;
+      return { search, status: "loaded", items, nextPage: page + 1, hasMore };
+    }
+    case "failed":
+      return { ...list, status: "failed", items: page === 0 ? [] : list.items, error: event.error };
+  }
+}

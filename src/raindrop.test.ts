@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 
-import { fetchBookmarks } from "./raindrop.ts";
+import {
+  type Bookmark,
+  type BookmarkListEvent,
+  fetchBookmarks,
+  initialBookmarkList,
+  updateBookmarkList,
+} from "./raindrop.ts";
 
 const TOKEN = "secret-token";
 
@@ -64,4 +70,81 @@ void test("explains a failed connection", async () => {
 void test("never shows the token in an error", async () => {
   // Uses the real `fetch`, which rejects this header value before it sends anything.
   assert.ok(!(await fetchError(`${TOKEN}\n${TOKEN}`)).includes(TOKEN));
+});
+
+function bookmarks(...ids: number[]): Bookmark[] {
+  return ids.map((_id) => ({
+    _id,
+    title: `Bookmark ${_id}`,
+    link: `https://example.com/${_id}`,
+    domain: "example.com",
+  }));
+}
+
+function requested(search: string, page: number): BookmarkListEvent {
+  return { type: "requested", search, page };
+}
+
+function received(search: string, page: number, items: Bookmark[], count: number): BookmarkListEvent {
+  return { type: "received", search, page, result: { items, count } };
+}
+
+function failed(search: string, page: number): BookmarkListEvent {
+  return { type: "failed", search, page, error: "Something went wrong" };
+}
+
+function listAfter(...events: BookmarkListEvent[]) {
+  return events.reduce(updateBookmarkList, initialBookmarkList);
+}
+
+void test("starts out loading, not empty", () => {
+  assert.equal(initialBookmarkList.status, "loading");
+});
+
+void test("keeps the previous results while a new search loads", () => {
+  const list = listAfter(requested("rea", 0), received("rea", 0, bookmarks(1), 9), requested("react", 0));
+  assert.equal(list.status, "loading");
+  assert.deepEqual(list.items, bookmarks(1));
+  assert.equal(list.hasMore, false);
+});
+
+void test("ignores responses to an earlier search", () => {
+  const current = [requested("rea", 0), requested("react", 0), received("react", 0, bookmarks(2), 9)];
+  const list = listAfter(...current);
+  assert.deepEqual(listAfter(...current, received("rea", 0, bookmarks(1), 1)), list);
+  assert.deepEqual(listAfter(...current, received("rea", 1, bookmarks(1), 1)), list);
+  assert.deepEqual(listAfter(...current, failed("rea", 0)), list);
+});
+
+void test("adds each page once and in order", () => {
+  const second = received("", 1, bookmarks(3), 3);
+  const list = listAfter(received("", 0, bookmarks(1, 2), 3), second, second, received("", 5, bookmarks(9), 3));
+  assert.deepEqual(list.items, bookmarks(1, 2, 3));
+  assert.equal(list.hasMore, false);
+});
+
+void test("stops at an empty page even if the count promises more", () => {
+  const first = received("", 0, bookmarks(1), 3);
+  assert.equal(listAfter(first).hasMore, true);
+  assert.equal(listAfter(first, received("", 1, [], 3)).hasMore, false);
+});
+
+void test("replaces old results with the error when a search fails", () => {
+  const list = listAfter(received("", 0, bookmarks(1), 1), requested("react", 0), failed("react", 0));
+  assert.equal(list.status, "failed");
+  assert.deepEqual(list.items, []);
+  assert.equal(list.error, "Something went wrong");
+});
+
+void test("keeps loaded bookmarks when the next page fails, then retries that page", () => {
+  const events = [received("", 0, bookmarks(1), 2), requested("", 1), failed("", 1)];
+  const list = listAfter(...events);
+  assert.equal(list.status, "failed");
+  assert.deepEqual(list.items, bookmarks(1));
+  assert.equal(list.nextPage, 1);
+
+  assert.equal(listAfter(...events, requested("", 1)).error, undefined);
+  const retried = listAfter(...events, requested("", 1), received("", 1, bookmarks(2), 2));
+  assert.equal(retried.status, "loaded");
+  assert.deepEqual(retried.items, bookmarks(1, 2));
 });
