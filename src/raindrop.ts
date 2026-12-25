@@ -54,6 +54,19 @@ export async function fetchBookmarks(apiToken: string, search: string, page: num
   return body;
 }
 
+/** Returns the address of a bookmark's edit page in the Raindrop web app. */
+export function raindropUrl({ _id }: Bookmark): string {
+  // Collection 0 stands for all bookmarks, so the link still works after a bookmark is moved.
+  return `https://app.raindrop.io/my/0/item/${_id}/edit`;
+}
+
+/** Returns a bookmark as a Markdown link, escaping characters that would end the title or link early. */
+export function markdownLink({ title, link }: Bookmark): string {
+  const text = title.replaceAll(/[\\[\]]/g, String.raw`\$&`);
+  const url = link.replaceAll("(", "%28").replaceAll(")", "%29");
+  return `[${text}](${url})`;
+}
+
 export type BookmarkList = {
   search: string;
   status: "loading" | "loaded" | "failed";

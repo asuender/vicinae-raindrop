@@ -1,7 +1,7 @@
 import { Action, ActionPanel, List, Icon, getPreferenceValues, showToast, Toast } from "@vicinae/api";
 import { useCallback, useEffect, useReducer } from "react";
 
-import { fetchBookmarks, initialBookmarkList, updateBookmarkList } from "./raindrop.ts";
+import { fetchBookmarks, initialBookmarkList, markdownLink, raindropUrl, updateBookmarkList } from "./raindrop.ts";
 
 // Links and articles have no icon: they are so common that it would not tell rows apart.
 const TYPE_ICONS: Record<string, Icon> = {
@@ -95,6 +95,8 @@ export default function BookmarksList() {
                   content={item.link}
                   shortcut={{ key: "return", modifiers: ["shift"] }}
                 />
+                <Action.CopyToClipboard title="Copy as Markdown link" content={markdownLink(item)} />
+                <Action.OpenInBrowser title="Open in Raindrop" icon={Icon.Raindrop} url={raindropUrl(item)} />
                 {retry}
               </ActionPanel>
             }

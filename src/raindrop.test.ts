@@ -6,6 +6,8 @@ import {
   type BookmarkListEvent,
   fetchBookmarks,
   initialBookmarkList,
+  markdownLink,
+  raindropUrl,
   updateBookmarkList,
 } from "./raindrop.ts";
 
@@ -165,3 +167,19 @@ void test("keeps loaded bookmarks when the next page fails, then retries that pa
   assert.equal(retried.status, "loaded");
   assert.deepEqual(retried.items, bookmarks(1, 2));
 });
+
+void test("links to a bookmark in the Raindrop web app", () => {
+  assert.equal(raindropUrl(bookmarks(42)[0]!), "https://app.raindrop.io/my/0/item/42/edit");
+});
+
+const markdownLinks: [title: string, link: string, markdown: string][] = [
+  ["CSS Grid", "https://example.com/grid", "[CSS Grid](https://example.com/grid)"],
+  [String.raw`[RFC] a\b`, "https://example.com", String.raw`[\[RFC\] a\\b](https://example.com)`],
+  ["Go", "https://en.wikipedia.org/wiki/Go_(game)", "[Go](https://en.wikipedia.org/wiki/Go_%28game%29)"],
+];
+
+for (const [title, link, markdown] of markdownLinks) {
+  void test(`turns "${title}" into a Markdown link`, () => {
+    assert.equal(markdownLink({ ...bookmarks(1)[0]!, title, link }), markdown);
+  });
+}
