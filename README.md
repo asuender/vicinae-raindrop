@@ -57,3 +57,5 @@ There won't be any contribution guidelines for this project as of now. If you ha
 ## License
 
 MIT
+
+The icon comes from [Raindrop's app](https://github.com/raindropio/app), which is also MIT-licensed (Copyright (c) 2024 Rustem Mussabekov).
