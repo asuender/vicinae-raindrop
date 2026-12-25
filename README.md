@@ -12,7 +12,7 @@ pnpm dev    # run the extension in development mode
 pnpm build  # build it and install it into Vicinae
 ```
 
-The extension asks for a Raindrop API token. Create an app in the [Raindrop integration settings](https://app.raindrop.io/settings/integrations) and copy its test token.
+On first launch, the extension asks for a Raindrop API token. Create an app in the [Raindrop integration settings](https://app.raindrop.io/settings/integrations) and copy its test token. The token can then be changed under the Vicinae settings.
 
 ## Checks
 
