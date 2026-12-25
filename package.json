@@ -2,7 +2,10 @@
   "$schema": "https://raw.githubusercontent.com/vicinaehq/vicinae/refs/heads/main/extra/schemas/extension.json",
   "name": "raindrop",
   "description": "A Vicinae extension that searches your Raindrop bookmarks.",
-  "categories": [],
+  "categories": [
+    "Productivity",
+    "Web"
+  ],
   "license": "MIT",
   "author": "asuender",
   "contributors": [
