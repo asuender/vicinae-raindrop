@@ -1,8 +1,19 @@
-import { Action, ActionPanel, List, Icon, getPreferenceValues, showToast, Toast } from "@vicinae/api";
+import {
+  Action,
+  ActionPanel,
+  Alert,
+  List,
+  Icon,
+  confirmAlert,
+  getPreferenceValues,
+  showToast,
+  Toast,
+} from "@vicinae/api";
 import { useCallback, useEffect, useReducer, useState } from "react";
 
 import {
   ALL_BOOKMARKS,
+  type Bookmark,
   type BookmarkQuery,
   type Collection,
   UNSORTED,
@@ -10,6 +21,7 @@ import {
   fetchCollections,
   initialBookmarkList,
   markdownLink,
+  moveToTrash,
   raindropUrl,
   updateBookmarkList,
 } from "./raindrop.ts";
@@ -75,6 +87,32 @@ export default function BookmarksList() {
 
   const loadNextPage = () => void loadPage({ search, collectionId }, nextPage);
 
+  const [deletingId, setDeletingId] = useState<number>();
+
+  async function deleteBookmark({ _id, title }: Bookmark) {
+    const confirmed = await confirmAlert({
+      title: "Delete bookmark?",
+      message: `"${title}" will be moved to the trash in Raindrop.`,
+      primaryAction: { title: "Delete", style: Alert.ActionStyle.Destructive },
+    });
+    if (!confirmed) return;
+
+    setDeletingId(_id);
+    try {
+      await moveToTrash(apiToken, _id);
+      dispatch({ type: "deleted", id: _id });
+      void showToast({ title: "Moved bookmark to the trash", style: Toast.Style.Success });
+    } catch (error) {
+      void showToast({
+        title: "Could not delete bookmark",
+        message: errorMessage(error),
+        style: Toast.Style.Failure,
+      });
+    } finally {
+      setDeletingId(undefined);
+    }
+  }
+
   // Without any items, the empty view shows the error instead.
   const loadMoreError = items.length > 0 ? error : undefined;
   useEffect(() => {
@@ -136,9 +174,23 @@ export default function BookmarksList() {
                 <Action.CopyToClipboard title="Copy as Markdown link" content={markdownLink(item)} />
                 <Action.OpenInBrowser title="Open in Raindrop" icon={Icon.Raindrop} url={raindropUrl(item)} />
                 {retry}
+                {/* Only one deletion at a time, so that a slow connection does not lead to several by accident. */}
+                {deletingId === undefined && (
+                  <ActionPanel.Section>
+                    <Action
+                      title="Delete"
+                      icon={Icon.Trash}
+                      style="destructive"
+                      onAction={() => void deleteBookmark(item)}
+                    />
+                  </ActionPanel.Section>
+                )}
               </ActionPanel>
             }
-            accessories={[...tagAccessories(item.tags), { text: item.domain, icon: TYPE_ICONS[item.type] }]}
+            accessories={[
+              ...(item._id === deletingId ? [{ text: "Deleting..." }] : tagAccessories(item.tags)),
+              { text: item.domain, icon: TYPE_ICONS[item.type] },
+            ]}
           />
         ))}
       </List.Section>

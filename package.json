@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/vicinaehq/vicinae/refs/heads/main/extra/schemas/extension.json",
   "name": "raindrop",
-  "description": "A Vicinae extension that searches your Raindrop bookmarks.",
+  "description": "A Vicinae extension that interacts with your Raindrop bookmarks.",
   "categories": [
     "Productivity",
     "Web"
@@ -50,7 +50,7 @@
     {
       "name": "search-bookmarks",
       "title": "Search Bookmarks",
-      "description": "A command that searches through all of your saved Raindrop bookmarks.",
+      "description": "A command that searches through all of your saved Raindrop bookmarks. You can open, copy and delete them.",
       "mode": "view"
     }
   ],

@@ -3,12 +3,14 @@ import { afterEach, mock, test } from "node:test";
 
 import {
   type Bookmark,
+  type BookmarkList,
   type BookmarkListEvent,
   type BookmarkQuery,
   fetchBookmarks,
   fetchCollections,
   initialBookmarkList,
   markdownLink,
+  moveToTrash,
   raindropUrl,
   updateBookmarkList,
 } from "./raindrop.ts";
@@ -250,4 +252,117 @@ void test("explains why collections could not be loaded, without retrying", asyn
   const request = mockCollections(() => new Response("slow down", { status: 429 }));
   await assert.rejects(fetchCollections(TOKEN), /Too many requests/);
   assert.equal(request.mock.callCount(), 2);
+});
+
+function mockBookmark(collectionId: number | undefined, respondToDelete = () => Response.json({ result: true })) {
+  const methods: string[] = [];
+  mock.method(globalThis, "fetch", async (address: string, { method = "GET" }: RequestInit) => {
+    assert.equal(address, "https://api.raindrop.io/rest/v1/raindrop/42");
+    methods.push(method);
+    if (method === "DELETE") return respondToDelete();
+    return Response.json({ result: true, item: { _id: 42, collection: { $id: collectionId } } });
+  });
+  return methods;
+}
+
+void test("moves a bookmark to the trash", async () => {
+  const methods = mockBookmark(7);
+  await moveToTrash(TOKEN, 42);
+  assert.deepEqual(methods, ["GET", "DELETE"]);
+});
+
+void test("never deletes a bookmark that is already in the trash", async () => {
+  const methods = mockBookmark(-99);
+  await moveToTrash(TOKEN, 42);
+  assert.deepEqual(methods, ["GET"]);
+});
+
+void test("does not delete a bookmark if it is unclear where it is", async () => {
+  const methods = mockBookmark(undefined);
+  await assert.rejects(moveToTrash(TOKEN, 42), /unexpected response/);
+  assert.deepEqual(methods, ["GET"]);
+});
+
+void test("explains a failed deletion without retrying", async () => {
+  const methods = mockBookmark(7, () => new Response("", { status: 502 }));
+  await assert.rejects(moveToTrash(TOKEN, 42), /HTTP 502/);
+  assert.deepEqual(methods, ["GET", "DELETE"]);
+});
+
+void test("does not report success if Raindrop refuses to delete", async () => {
+  const methods = mockBookmark(7, () => Response.json({ result: false }));
+  await assert.rejects(moveToTrash(TOKEN, 42), /unexpected response/);
+  assert.deepEqual(methods, ["GET", "DELETE"]);
+});
+
+/** Behaves like Raindrop: returns one page of the bookmarks that exist at that moment. */
+function serve(library: Bookmark[], page: number): BookmarkListEvent {
+  return received("", page, library.slice(page * 50, (page + 1) * 50), library.length);
+}
+
+function deleted(id: number): BookmarkListEvent {
+  return { type: "deleted", id };
+}
+
+function loadRest(start: BookmarkList, library: Bookmark[]): BookmarkList {
+  let list = start;
+  for (let requests = 0; list.hasMore; requests++) {
+    assert.ok(requests < 10, "keeps loading forever");
+    const page = list.nextPage;
+    list = [requested("", page), serve(library, page)].reduce(updateBookmarkList, list);
+  }
+  return list;
+}
+
+function sortedIds(items: Bookmark[]): number[] {
+  return items.map((item) => item._id).toSorted((a, b) => a - b);
+}
+
+const library = bookmarks(...Array.from({ length: 170 }, (_, index) => index));
+
+function without(...ids: number[]): Bookmark[] {
+  return library.filter((item) => !ids.includes(item._id));
+}
+
+void test("removes a deleted bookmark and nothing else", () => {
+  const list = listAfter(serve(library, 0), deleted(10));
+  assert.deepEqual(list.items, without(10).slice(0, 49));
+});
+
+void test("loads every other bookmark once after deletions", () => {
+  const ids = [3, 10, 49, 60, 99];
+  const list = listAfter(serve(library, 0), serve(library, 1), ...ids.map(deleted));
+  assert.equal(list.nextPage, 1);
+  assert.deepEqual(loadRest(list, without(...ids)).items, without(...ids));
+});
+
+void test("continues correctly after deleting more than a page", () => {
+  const ids = Array.from({ length: 60 }, (_, index) => index);
+  const list = listAfter(serve(library, 0), serve(library, 1), ...ids.map(deleted));
+  assert.deepEqual(loadRest(list, without(...ids)).items, without(...ids));
+});
+
+for (const [name, answered] of [
+  ["before", library],
+  ["after", without(10)],
+] as const) {
+  void test(`skips nothing if a page was answered just ${name} a deletion`, () => {
+    const nextPage = listAfter(serve(library, 0), requested("", 1), deleted(10), serve(answered, 1));
+    assert.deepEqual(sortedIds(loadRest(nextPage, without(10)).items), sortedIds(without(10)));
+
+    const firstPage = listAfter(deleted(10), serve(answered, 0));
+    assert.deepEqual(sortedIds(loadRest(firstPage, without(10)).items), sortedIds(without(10)));
+  });
+}
+
+void test("does not bring a deleted bookmark back in a later search", () => {
+  const list = listAfter(serve(library, 0), deleted(10), requested("css", 0), received("css", 0, bookmarks(10, 11), 2));
+  assert.deepEqual(list.items, bookmarks(11));
+});
+
+void test("keeps the list if loading more fails after a deletion", () => {
+  const list = listAfter(serve(library, 0), deleted(10), requested("", 0), failed("", 0));
+  assert.equal(list.status, "failed");
+  assert.deepEqual(list.items, without(10).slice(0, 49));
+  assert.equal(list.nextPage, 0);
 });

@@ -5,6 +5,7 @@ const ITEMS_PER_PAGE = 50;
 export const ALL_BOOKMARKS = 0;
 /** Stands for the bookmarks that are not in any collection. */
 export const UNSORTED = -1;
+const TRASH = -99;
 
 export type Bookmark = {
   _id: number;
@@ -39,10 +40,10 @@ export type Collection = {
  *
  * @throws An error whose message can be shown to the user. It never contains the token.
  */
-async function request<Body extends { items: unknown[] }>(apiToken: string, path: string): Promise<Body> {
+async function request<Body>(apiToken: string, path: string, method = "GET"): Promise<Body | null> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, { headers: { Authorization: `Bearer ${apiToken}` } });
+    response = await fetch(`${API_URL}${path}`, { method, headers: { Authorization: `Bearer ${apiToken}` } });
   } catch {
     // The original message can contain the token, for example when it is not a valid header value.
     throw new Error("Could not reach Raindrop. Check your connection and API token.");
@@ -54,9 +55,16 @@ async function request<Body extends { items: unknown[] }>(apiToken: string, path
   if (!response.ok) throw new Error(`Raindrop returned an error (HTTP ${response.status}).`);
 
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const body = (await response.json().catch(() => null)) as Body | null;
-  if (!Array.isArray(body?.items)) throw new Error("Raindrop sent an unexpected response.");
+  return (await response.json().catch(() => null)) as Body | null;
+}
 
+function unexpectedResponse(): Error {
+  return new Error("Raindrop sent an unexpected response.");
+}
+
+async function requestItems<Body extends { items: unknown[] }>(apiToken: string, path: string): Promise<Body> {
+  const body = await request<Body>(apiToken, path);
+  if (!Array.isArray(body?.items)) throw unexpectedResponse();
   return body;
 }
 
@@ -82,7 +90,7 @@ export async function fetchBookmarks(
     sort: search.trim() ? "score" : "-created",
     nested: "true",
   });
-  return request<BookmarksPage>(apiToken, `/raindrops/${collectionId}?${params}`);
+  return requestItems<BookmarksPage>(apiToken, `/raindrops/${collectionId}?${params}`);
 }
 
 /**
@@ -94,8 +102,8 @@ export async function fetchCollections(apiToken: string): Promise<Collection[]> 
   type Item = { _id: number; title: string; parent?: { $id: number } | null };
 
   const responses = await Promise.all([
-    request<{ items: Item[] }>(apiToken, "/collections"),
-    request<{ items: Item[] }>(apiToken, "/collections/childrens"),
+    requestItems<{ items: Item[] }>(apiToken, "/collections"),
+    requestItems<{ items: Item[] }>(apiToken, "/collections/childrens"),
   ]);
   const items = new Map(responses.flatMap((response) => response.items).map((item) => [item._id, item]));
 
@@ -107,6 +115,23 @@ export async function fetchCollections(apiToken: string): Promise<Collection[]> 
   return Array.from(items.values(), (item) => ({ id: item._id, path: pathOf(item) })).toSorted((a, b) =>
     a.path.localeCompare(b.path),
   );
+}
+
+/**
+ * Moves a bookmark to the trash. Does nothing if it is already there.
+ *
+ * @throws An error whose message can be shown to the user. It never contains the token.
+ */
+export async function moveToTrash(apiToken: string, id: number): Promise<void> {
+  // Raindrop permanently deletes bookmarks that are already in the trash. That can happen if the bookmark
+  // was deleted elsewhere, or if the response to an earlier attempt got lost.
+  const bookmark = await request<{ item?: { collection?: { $id: number } } }>(apiToken, `/raindrop/${id}`);
+  const collectionId = bookmark?.item?.collection?.$id;
+  if (collectionId === undefined) throw unexpectedResponse();
+  if (collectionId === TRASH) return;
+
+  const deletion = await request<{ result: boolean }>(apiToken, `/raindrop/${id}`, "DELETE");
+  if (!deletion?.result) throw unexpectedResponse();
 }
 
 /** Returns the address of a bookmark's edit page in the Raindrop web app. */
@@ -125,25 +150,34 @@ export function markdownLink({ title, link }: Bookmark): string {
 export type BookmarkList = BookmarkQuery & {
   status: "loading" | "loaded" | "failed";
   items: Bookmark[];
+  /** Whether `items` still belong to the previous query, because the first page is loading. */
+  hasPreviousItems: boolean;
   nextPage: number;
+  /** Where to continue after the current request, because a bookmark was deleted in the meantime. */
+  resumePage?: number;
   hasMore: boolean;
+  deletedIds: number[];
   /** Why the last request failed. Only set while `status` is "failed". */
   error?: string;
 };
 
-export type BookmarkListEvent = { query: BookmarkQuery; page: number } & (
-  | { type: "requested" }
-  | { type: "received"; result: BookmarksPage }
-  | { type: "failed"; error: string }
-);
+export type BookmarkListEvent =
+  | ({ query: BookmarkQuery; page: number } & (
+      | { type: "requested" }
+      | { type: "received"; result: BookmarksPage }
+      | { type: "failed"; error: string }
+    ))
+  | { type: "deleted"; id: number };
 
 export const initialBookmarkList: BookmarkList = {
   search: "",
   collectionId: ALL_BOOKMARKS,
   status: "loading",
   items: [],
+  hasPreviousItems: false,
   nextPage: 0,
   hasMore: false,
+  deletedIds: [],
 };
 
 /**
@@ -153,24 +187,62 @@ export const initialBookmarkList: BookmarkList = {
  * The previous results stay visible while the first page of a new query loads.
  */
 export function updateBookmarkList(list: BookmarkList, event: BookmarkListEvent): BookmarkList {
-  const { query, page } = event;
+  if (event.type === "deleted") return withoutBookmark(list, event.id);
 
-  if (event.type === "requested" && page === 0) {
-    return { ...query, status: "loading", items: list.items, nextPage: 0, hasMore: false };
+  const { query, page } = event;
+  const isNextPage = query.search === list.search && query.collectionId === list.collectionId && page === list.nextPage;
+
+  if (event.type === "requested" && page === 0 && !isNextPage) {
+    return {
+      ...initialBookmarkList,
+      ...query,
+      items: list.items,
+      hasPreviousItems: true,
+      deletedIds: list.deletedIds,
+    };
   }
-  if (query.search !== list.search || query.collectionId !== list.collectionId || page !== list.nextPage) return list;
+  if (!isNextPage) return list;
+
+  const { resumePage = Infinity, ...current } = list;
+  const loadedItems = list.hasPreviousItems ? [] : list.items;
 
   switch (event.type) {
     case "requested":
       return { ...list, status: "loading", error: undefined };
     case "received": {
       const { items: received, count } = event.result;
-      const items = page === 0 ? received : [...list.items, ...received];
-      // An empty page ends the list even if `count` promises more, or it would be requested forever.
-      const hasMore = received.length > 0 && items.length < count;
-      return { ...query, status: "loaded", items, nextPage: page + 1, hasMore };
+      // Pages can overlap after a deletion, and a response can be older than the deletion.
+      const knownIds = new Set([...list.deletedIds, ...loadedItems.map((item) => item._id)]);
+      const items = [...loadedItems, ...received.filter((item) => !knownIds.has(item._id))];
+      return {
+        ...current,
+        status: "loaded",
+        items,
+        hasPreviousItems: false,
+        nextPage: Math.min(page + 1, resumePage),
+        // An empty page ends the list even if `count` promises more, or it would be requested forever.
+        hasMore: received.length > 0 && items.length < count,
+      };
     }
     case "failed":
-      return { ...list, status: "failed", items: page === 0 ? [] : list.items, error: event.error };
+      return {
+        ...current,
+        status: "failed",
+        items: loadedItems,
+        hasPreviousItems: false,
+        nextPage: Math.min(page, resumePage),
+        error: event.error,
+      };
   }
+}
+
+function withoutBookmark(list: BookmarkList, id: number): BookmarkList {
+  const items = list.items.filter((item) => item._id !== id);
+  const deletedIds = [...list.deletedIds, id];
+
+  // All later bookmarks move up by one, so continue with the page on which the list now ends.
+  const page = Math.min(list.nextPage, list.resumePage ?? Infinity, Math.floor(items.length / ITEMS_PER_PAGE));
+  return list.status === "loading"
+    ? { ...list, items, deletedIds, resumePage: page }
+    : { ...list, items, deletedIds, nextPage: page };
 }
