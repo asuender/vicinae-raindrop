@@ -132,7 +132,7 @@ export default function BookmarksList() {
                 <Action.CopyToClipboard
                   title="Copy link to clipboard"
                   content={item.link}
-                  shortcut={{ key: "enter", modifiers: ["shift"] }}
+                  shortcut={{ key: "return", modifiers: ["shift"] }}
                 />
               </ActionPanel>
             }
