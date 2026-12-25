@@ -14,5 +14,5 @@ export default defineConfig({
       "unknown",
     ],
   },
-  ignorePatterns: ["pnpm-lock.yaml", "**/*.md"],
+  ignorePatterns: ["pnpm-lock.yaml", "**/*.md", ".claude/skills/**"],
 });

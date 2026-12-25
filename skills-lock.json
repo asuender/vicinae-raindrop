@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "extension-reviewer": {
+      "commit": "c27cc657ec6a16f24c8b202bfbd3d9c600fdf632",
+      "computedHash": "10080dd012673371c44cbac7042b6a1dc740f96c46a4cb8ae3547a63ad10ac0a",
+      "skillPath": "skills/extension-reviewer/SKILL.md",
+      "source": "vicinaehq/extensions",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
