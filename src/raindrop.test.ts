@@ -93,6 +93,8 @@ function bookmarks(...ids: number[]): Bookmark[] {
     title: `Bookmark ${_id}`,
     link: `https://example.com/${_id}`,
     domain: "example.com",
+    type: "link",
+    tags: [],
   }));
 }
 

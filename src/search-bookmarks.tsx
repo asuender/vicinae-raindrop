@@ -3,8 +3,25 @@ import { useCallback, useEffect, useReducer } from "react";
 
 import { fetchBookmarks, initialBookmarkList, updateBookmarkList } from "./raindrop.ts";
 
+// Links and articles have no icon: they are so common that it would not tell rows apart.
+const TYPE_ICONS: Record<string, Icon> = {
+  audio: Icon.Music,
+  book: Icon.Book,
+  document: Icon.BlankDocument,
+  image: Icon.Image,
+  video: Icon.Video,
+};
+
 interface Preferences {
   apiToken: string;
+}
+
+// Every tag narrows the space for the title, so a row only shows the first one.
+function tagAccessories(tags: string[]): List.Item.Accessory[] {
+  const [first, ...others] = tags.map((tag) => `#${tag}`);
+  if (!first) return [];
+  if (others.length === 0) return [{ tag: first }];
+  return [{ tag: first }, { text: `+${others.length}`, tooltip: others.join(" ") }];
 }
 
 export default function BookmarksList() {
@@ -81,7 +98,7 @@ export default function BookmarksList() {
                 {retry}
               </ActionPanel>
             }
-            accessories={[{ text: item.domain }]}
+            accessories={[...tagAccessories(item.tags), { text: item.domain, icon: TYPE_ICONS[item.type] }]}
           />
         ))}
       </List.Section>

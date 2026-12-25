@@ -7,6 +7,9 @@ export type Bookmark = {
   title: string;
   link: string;
   domain: string;
+  /** Kind of content, such as "link", "article" or "video". */
+  type: string;
+  tags: string[];
 };
 
 export type BookmarksPage = {
