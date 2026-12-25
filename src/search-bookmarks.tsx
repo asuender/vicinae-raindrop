@@ -1,70 +1,14 @@
 import { Action, ActionPanel, List, Icon, getPreferenceValues, showToast, Toast } from "@vicinae/api";
 import { useState, useEffect } from "react";
 
-// `/0` means searching through all collections.
-const RAINDROP_URL = "https://api.raindrop.io/rest/v1/raindrops/0";
-const ITEMS_PAGE_PAGE = 50;
-
-type MultipleBookmarksResponse = {
-  result: true;
-  items: Bookmark[];
-  count: number;
-  collectionId: number;
-};
-
-type FailedMultipleBookmarksResponse = {
-  result: false;
-  status: number;
-  errorMessage: string;
-  auth: boolean;
-};
-
-type BookmarksResponse = MultipleBookmarksResponse | FailedMultipleBookmarksResponse;
-
-type Bookmark = {
-  _id: string;
-  title: string;
-  link: string;
-  domain: string;
-};
+import { type Bookmark, fetchBookmarks } from "./raindrop.ts";
 
 interface Preferences {
   apiToken: string;
 }
 
-async function fetchBookmarks(
-  search: string,
-  page: number = 0,
-  perpage: number = ITEMS_PAGE_PAGE,
-): Promise<MultipleBookmarksResponse> {
-  const { apiToken } = getPreferenceValues<Preferences>();
-  const params = new URLSearchParams({
-    search,
-    page: String(page),
-    perpage: String(perpage),
-  });
-
-  const response = await fetch(`${RAINDROP_URL}?${params}`, {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${apiToken}`,
-    },
-  });
-  // TODO: consider using runtime validation like `zod` (or similar) to avoid blindly
-  // trusting the response from the API servers.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const body = (await response.json()) as BookmarksResponse;
-
-  if (!body.result) {
-    // TODO: consider a custom AppError such that outer catch
-    // blocks can distinguish the types better.
-    throw new Error(`${body.status}: ${body.errorMessage}`);
-  }
-
-  return body;
-}
-
 export default function BookmarksList() {
+  const { apiToken } = getPreferenceValues<Preferences>();
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<Bookmark[]>([]);
@@ -80,7 +24,7 @@ export default function BookmarksList() {
 
       setLoading(true);
       try {
-        const data = await fetchBookmarks(query);
+        const data = await fetchBookmarks(apiToken, query, 0);
         setItems(data.items);
         setTotal(data.count);
         setPage(0);
@@ -99,11 +43,11 @@ export default function BookmarksList() {
     }
 
     void fetchData();
-  }, [query]);
+  }, [apiToken, query]);
 
   const loadMore = async () => {
     const next = page + 1;
-    const r = await fetchBookmarks(query, next);
+    const r = await fetchBookmarks(apiToken, query, next);
     setItems((prev) => [...prev, ...r.items]);
     setPage(next);
   };

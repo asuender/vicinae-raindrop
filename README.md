@@ -21,6 +21,7 @@ pnpm check         # everything below, as in CI
 pnpm typecheck
 pnpm lint          # code and extension manifest
 pnpm format:check  # `pnpm format` fixes the formatting
+pnpm test
 ```
 
 ## Notes & Limitations

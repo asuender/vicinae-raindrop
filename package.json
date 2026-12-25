@@ -10,11 +10,12 @@
   ],
   "scripts": {
     "build": "vici build",
-    "check": "pnpm typecheck && pnpm lint && pnpm format:check",
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test",
     "dev": "vici develop",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
     "lint": "oxlint . && vici lint",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"src/**/*.test.ts\"",
     "typecheck": "tsc"
   },
   "dependencies": {
