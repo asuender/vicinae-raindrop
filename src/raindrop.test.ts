@@ -4,7 +4,9 @@ import { afterEach, mock, test } from "node:test";
 import {
   type Bookmark,
   type BookmarkListEvent,
+  type BookmarkQuery,
   fetchBookmarks,
+  fetchCollections,
   initialBookmarkList,
   markdownLink,
   raindropUrl,
@@ -13,13 +15,17 @@ import {
 
 const TOKEN = "secret-token";
 
+function query(search: string, collectionId = 0): BookmarkQuery {
+  return { search, collectionId };
+}
+
 function mockFetch(respond: () => Response) {
   return mock.method(globalThis, "fetch", async () => respond());
 }
 
 async function fetchError(token = TOKEN): Promise<string> {
   try {
-    await fetchBookmarks(token, "", 0);
+    await fetchBookmarks(token, query(""), 0);
   } catch (error) {
     assert.ok(error instanceof Error);
     return error.message;
@@ -33,12 +39,14 @@ void test("requests one page of at most 50 bookmarks from Raindrop", async () =>
   const page = { result: true, items: [], count: 0 };
   const request = mockFetch(() => Response.json(page));
 
-  assert.deepEqual(await fetchBookmarks(TOKEN, "c++ & rust", 2), page);
+  assert.deepEqual(await fetchBookmarks(TOKEN, query("c++ & rust", 42), 2), page);
 
   const [input, init] = request.mock.calls[0]!.arguments;
   const sent = new Request(input!, init);
   const url = new URL(sent.url);
   assert.equal(url.origin, "https://api.raindrop.io");
+  assert.equal(url.pathname, "/rest/v1/raindrops/42");
+  assert.equal(url.searchParams.get("nested"), "true");
   assert.equal(url.searchParams.get("search"), "c++ & rust");
   assert.equal(url.searchParams.get("page"), "2");
   assert.ok(Number(url.searchParams.get("perpage")) <= 50);
@@ -55,7 +63,7 @@ const sortOrders: [name: string, search: string, sort: string][] = [
 for (const [name, search, sort] of sortOrders) {
   void test(`requests the ${name}`, async () => {
     const request = mockFetch(() => Response.json({ items: [], count: 0 }));
-    await fetchBookmarks(TOKEN, search, 0);
+    await fetchBookmarks(TOKEN, query(search), 0);
     const [input, init] = request.mock.calls[0]!.arguments;
     assert.equal(new URL(new Request(input!, init).url).searchParams.get("sort"), sort);
   });
@@ -100,16 +108,16 @@ function bookmarks(...ids: number[]): Bookmark[] {
   }));
 }
 
-function requested(search: string, page: number): BookmarkListEvent {
-  return { type: "requested", search, page };
+function requested(search: string, page: number, collectionId = 0): BookmarkListEvent {
+  return { type: "requested", query: query(search, collectionId), page };
 }
 
-function received(search: string, page: number, items: Bookmark[], count: number): BookmarkListEvent {
-  return { type: "received", search, page, result: { items, count } };
+function received(search: string, page: number, items: Bookmark[], count: number, collectionId = 0): BookmarkListEvent {
+  return { type: "received", query: query(search, collectionId), page, result: { items, count } };
 }
 
-function failed(search: string, page: number): BookmarkListEvent {
-  return { type: "failed", search, page, error: "Something went wrong" };
+function failed(search: string, page: number, collectionId = 0): BookmarkListEvent {
+  return { type: "failed", query: query(search, collectionId), page, error: "Something went wrong" };
 }
 
 function listAfter(...events: BookmarkListEvent[]) {
@@ -183,3 +191,63 @@ for (const [title, link, markdown] of markdownLinks) {
     assert.equal(markdownLink({ ...bookmarks(1)[0]!, title, link }), markdown);
   });
 }
+
+void test("switches to a collection and keeps the search", () => {
+  const events = [requested("css", 0), received("css", 0, bookmarks(1), 1), requested("css", 0, 42)];
+  assert.deepEqual(listAfter(...events).items, bookmarks(1));
+
+  const list = listAfter(...events, received("css", 0, bookmarks(2), 1, 42));
+  assert.equal(list.search, "css");
+  assert.equal(list.collectionId, 42);
+  assert.deepEqual(list.items, bookmarks(2));
+});
+
+void test("ignores responses for an earlier collection", () => {
+  const current = [requested("", 0), requested("", 0, 42), received("", 0, bookmarks(2), 9, 42)];
+  const list = listAfter(...current);
+  assert.deepEqual(listAfter(...current, received("", 0, bookmarks(1), 1)), list);
+  assert.deepEqual(listAfter(...current, received("", 1, bookmarks(1), 1)), list);
+  assert.deepEqual(listAfter(...current, failed("", 1)), list);
+});
+
+function mockCollections(respondToNested: () => Response) {
+  return mock.method(globalThis, "fetch", async (address: string) => {
+    if (address === "https://api.raindrop.io/rest/v1/collections/childrens") return respondToNested();
+    assert.equal(address, "https://api.raindrop.io/rest/v1/collections");
+    return Response.json({
+      items: [
+        { _id: 1, title: "Web" },
+        { _id: 2, title: "Dev Tools" },
+        { _id: 3, title: "Dev" },
+      ],
+    });
+  });
+}
+
+void test("lists every collection once, with nested ones after their parent", async () => {
+  const request = mockCollections(() =>
+    Response.json({
+      items: [
+        { _id: 6, title: "Shared", parent: { $id: 999 } },
+        { _id: 5, title: "Grid", parent: { $id: 4 } },
+        { _id: 4, title: "CSS", parent: { $id: 3 } },
+      ],
+    }),
+  );
+
+  assert.deepEqual(await fetchCollections(TOKEN), [
+    { id: 3, path: "Dev" },
+    { id: 4, path: "Dev / CSS" },
+    { id: 5, path: "Dev / CSS / Grid" },
+    { id: 2, path: "Dev Tools" },
+    { id: 6, path: "Shared" },
+    { id: 1, path: "Web" },
+  ]);
+  assert.equal(request.mock.callCount(), 2);
+});
+
+void test("explains why collections could not be loaded, without retrying", async () => {
+  const request = mockCollections(() => new Response("slow down", { status: 429 }));
+  await assert.rejects(fetchCollections(TOKEN), /Too many requests/);
+  assert.equal(request.mock.callCount(), 2);
+});

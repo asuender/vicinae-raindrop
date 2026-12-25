@@ -1,7 +1,18 @@
 import { Action, ActionPanel, List, Icon, getPreferenceValues, showToast, Toast } from "@vicinae/api";
-import { useCallback, useEffect, useReducer } from "react";
+import { useCallback, useEffect, useReducer, useState } from "react";
 
-import { fetchBookmarks, initialBookmarkList, markdownLink, raindropUrl, updateBookmarkList } from "./raindrop.ts";
+import {
+  ALL_BOOKMARKS,
+  type BookmarkQuery,
+  type Collection,
+  UNSORTED,
+  fetchBookmarks,
+  fetchCollections,
+  initialBookmarkList,
+  markdownLink,
+  raindropUrl,
+  updateBookmarkList,
+} from "./raindrop.ts";
 
 // Links and articles have no icon: they are so common that it would not tell rows apart.
 const TYPE_ICONS: Record<string, Icon> = {
@@ -24,27 +35,45 @@ function tagAccessories(tags: string[]): List.Item.Accessory[] {
   return [{ tag: first }, { text: `+${others.length}`, tooltip: others.join(" ") }];
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export default function BookmarksList() {
   const { apiToken } = getPreferenceValues<Preferences>();
-  const [{ search, status, items, nextPage, hasMore, error }, dispatch] = useReducer(
+  const [{ search, collectionId, status, items, nextPage, hasMore, error }, dispatch] = useReducer(
     updateBookmarkList,
     initialBookmarkList,
   );
 
   const loadPage = useCallback(
-    async (search: string, page: number) => {
-      dispatch({ type: "requested", search, page });
+    async (query: BookmarkQuery, page: number) => {
+      dispatch({ type: "requested", query, page });
       try {
-        const result = await fetchBookmarks(apiToken, search, page);
-        dispatch({ type: "received", search, page, result });
+        const result = await fetchBookmarks(apiToken, query, page);
+        dispatch({ type: "received", query, page, result });
       } catch (error) {
-        dispatch({ type: "failed", search, page, error: error instanceof Error ? error.message : String(error) });
+        dispatch({ type: "failed", query, page, error: errorMessage(error) });
       }
     },
     [apiToken],
   );
 
-  useEffect(() => void loadPage("", 0), [loadPage]);
+  useEffect(() => void loadPage({ search: "", collectionId: ALL_BOOKMARKS }, 0), [loadPage]);
+
+  const [collections, setCollections] = useState<Collection[]>([]);
+  useEffect(() => {
+    fetchCollections(apiToken).then(setCollections, (error: unknown) =>
+      showToast({ title: "Could not load collections", message: errorMessage(error), style: Toast.Style.Failure }),
+    );
+  }, [apiToken]);
+
+  function selectCollection(value: string) {
+    // Vicinae also reports the initial selection, whose bookmarks are already loading.
+    if (Number(value) !== collectionId) void loadPage({ search, collectionId: Number(value) }, 0);
+  }
+
+  const loadNextPage = () => void loadPage({ search, collectionId }, nextPage);
 
   // Without any items, the empty view shows the error instead.
   const loadMoreError = items.length > 0 ? error : undefined;
@@ -54,18 +83,27 @@ export default function BookmarksList() {
     }
   }, [loadMoreError]);
 
-  const retry = status === "failed" && (
-    <Action title="Try Again" icon={Icon.ArrowClockwise} onAction={() => void loadPage(search, nextPage)} />
-  );
+  const retry = status === "failed" && <Action title="Try Again" icon={Icon.ArrowClockwise} onAction={loadNextPage} />;
 
   return (
     <List
       throttle
       searchBarPlaceholder="Search Bookmarks..."
-      onSearchTextChange={(text) => void loadPage(text, 0)}
+      onSearchTextChange={(text) => void loadPage({ search: text, collectionId }, 0)}
+      searchBarAccessory={
+        <List.Dropdown tooltip="Collection" value={String(collectionId)} onChange={selectCollection}>
+          <List.Dropdown.Item title="All bookmarks" value={String(ALL_BOOKMARKS)} />
+          <List.Dropdown.Item title="Unsorted" value={String(UNSORTED)} />
+          <List.Dropdown.Section title="Collections">
+            {collections.map(({ id, path }) => (
+              <List.Dropdown.Item key={id} title={path} value={String(id)} />
+            ))}
+          </List.Dropdown.Section>
+        </List.Dropdown>
+      }
       // Returns nothing on purpose: Vicinae blocks further calls while a returned promise is pending,
       // which would stop a new search from loading more.
-      pagination={{ onLoadMore: () => void loadPage(search, nextPage), hasMore: status === "loaded" && hasMore }}
+      pagination={{ onLoadMore: loadNextPage, hasMore: status === "loaded" && hasMore }}
       isLoading={status === "loading"}
     >
       {error ? (
