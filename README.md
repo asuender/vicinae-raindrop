@@ -4,6 +4,8 @@ A [Vicinae](https://github.com/vicinaehq/vicinae) extension that searches your [
 
 ![The Search Bookmarks command showing the newest bookmarks with their tags and domains](docs/screenshot.png)
 
+Supported actions are opening selected bookmarks in the browser, copying them both as normal and Markdown links, as well as opening them in the Raindrop web app.
+
 ## Setup
 
 You need [pnpm](https://pnpm.io/installation). It downloads the right Node version for you.
@@ -15,6 +17,15 @@ pnpm build  # build it and install it into Vicinae
 ```
 
 On first launch, the extension asks for a Raindrop API token. Create an app in the [Raindrop integration settings](https://app.raindrop.io/settings/integrations) and copy its test token. The token can then be changed under the Vicinae settings.
+
+## Search
+
+You can use [Raindrop's search operators](https://help.raindrop.io/filters), for example:
+
+- `#css` finds bookmarks with a tag
+- `type:document` finds one type of content
+- `"css grid"` finds an exact phrase
+- `-word` leaves out bookmarks that contain a word
 
 ## Checks
 
