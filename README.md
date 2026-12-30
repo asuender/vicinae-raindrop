@@ -6,9 +6,6 @@ A [Vicinae](https://github.com/vicinaehq/vicinae) extension that searches your [
 
 Supported actions are opening selected bookmarks in the browser, copying them both as normal and Markdown links, opening them in the Raindrop web app, as well as deleting them. Use the dropdown next to the search bar to only search one collection, including its nested ones.
 
->[!NOTE]
-> Why not allow for adding bookmarks as well? The answer to this question is that a spotlight-like search is not really optimized for this. The [official browser extensions](https://help.raindrop.io/install-extension) suit this way better.
-
 ## Setup
 
 You need [pnpm](https://pnpm.io/installation). It downloads the right Node version for you.
@@ -63,6 +60,12 @@ Raindrop also supports [OAuth2](https://developer.raindrop.io/v1/authentication/
 
 Unfortunately, Raindrop does not offer website icons in their responses. Querying them manually would probably cause a cascade of additional requests and thus introduce the need for an offline cache.
 
+</details>
+
+<details>
+<summary>Why not allow for adding bookmarks as well?</summary>
+
+A spotlight-like search is not really optimized for this. The [official browser extensions](https://help.raindrop.io/install-extension) suit this way better.
 </details>
 
 This implementation tries to follow Raindrop's [Terms & Guidelines](https://developer.raindrop.io/terms) as closely as possible, in particular:
