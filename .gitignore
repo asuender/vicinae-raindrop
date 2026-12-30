@@ -1,4 +1,5 @@
 node_modules/
+store/
 vicinae-env.d.ts
 *.log
 .DS_Store
